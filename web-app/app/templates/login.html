@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2FA System</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="lang-switcher">
+    <button onclick="setLang('ru')">RU</button>
+    <button onclick="setLang('en')">EN</button>
+</div>
+<div class="container">
+    <div class="logo">
+        <h1>2FA System</h1>
+        <p data-i18n="logo_subtitle">Двухфакторная аутентификация через мессенджеры</p>
+    </div>
+
+    <div class="step-indicator" id="stepIndicator" style="display: none;">
+        <div class="step active" id="step1"><span class="num">1</span> <span data-i18n="step1_label">Вход</span></div>
+        <div class="step-line"></div>
+        <div class="step" id="step2"><span class="num">2</span> <span data-i18n="step2_label">Привязка</span></div>
+        <div class="step-line"></div>
+        <div class="step" id="step3"><span class="num">3</span> <span data-i18n="step3_label">Подтверждение</span></div>
+    </div>
+
+    <div class="card" id="authCard">
+        <div class="tabs">
+            <button class="tab active" onclick="switchTab('login')" data-i18n="login_tab">Вход</button>
+            <button class="tab" onclick="switchTab('register')" data-i18n="register_tab">Регистрация</button>
+        </div>
+
+        <div id="loginTab" class="tab-content active">
+            <h2 data-i18n="login_title">Вход в систему</h2>
+            <div class="form-group">
+                <label data-i18n="username_label">Логин</label>
+                <input type="text" id="loginUsername" data-i18n-placeholder="username_label" placeholder="Введите логин" autocomplete="username" onkeydown="if(event.key==='Enter') login()">
+            </div>
+            <div class="form-group">
+                <label data-i18n="password_label">Пароль</label>
+                <input type="password" id="loginPassword" data-i18n-placeholder="password_label" placeholder="Введите пароль" autocomplete="current-password" onkeydown="if(event.key==='Enter') login()">
+            </div>
+            <button onclick="login()" data-i18n="login_btn">Войти</button>
+            <div id="loginError" class="error"></div>
+        </div>
+
+        <div id="registerTab" class="tab-content">
+            <h2 data-i18n="reg_title">Регистрация</h2>
+            <div class="form-group">
+                <label data-i18n="username_label">Логин</label>
+                <input type="text" id="regUsername" data-i18n-placeholder="username_label" placeholder="Придумайте логин" autocomplete="off">
+            </div>
+            <div class="form-group">
+                <label data-i18n="password_label">Пароль</label>
+                <input type="password" id="regPassword" data-i18n-placeholder="password_label" placeholder="Придумайте пароль" autocomplete="new-password">
+            </div>
+            <div class="form-group">
+                <label data-i18n="confirm_label">Подтверждение пароля</label>
+                <input type="password" id="regPasswordConfirm" data-i18n-placeholder="confirm_label" placeholder="Повторите пароль" autocomplete="new-password" onkeydown="if(event.key==='Enter') register()">
+            </div>
+            <button onclick="register()" data-i18n="reg_btn">Зарегистрироваться</button>
+            <div id="regError" class="error"></div>
+            <div id="regSuccess" class="success"></div>
+        </div>
+    </div>
+
+    <div class="card" id="attachCard" style="display: none;">
+        <div class="status-bar">
+            <span class="user" id="currentUser"></span>
+            <span><a href="#" onclick="showSystemStatus()" class="status-link" data-i18n="status">Статус</a></span>
+        </div>
+
+        <h2 data-i18n="attach_title">Привязка мессенджеров</h2>
+        <div id="attachedMessengersContainer"></div>
+
+        <div id="telegramHelp" class="hidden">
+            <div class="telegram-hint" id="telegramBotInfo"></div>
+        </div>
+        <div id="vkteamsHelp" class="hidden">
+            <div class="telegram-hint" id="vkteamsBotInfo"></div>
+        </div>
+
+        <div class="form-group">
+            <label>Мессенджер</label>
+            <select id="attachMessengerType" onchange="onMessengerTypeChange()">
+                <optgroup label="— Доступны —">
+                    <option value="telegram">Telegram</option>
+                    <option value="vkteams">VK Teams</option>
+                    <option value="email" data-i18n="email">Email</option>
+                </optgroup>
+                <optgroup label="— Требуют настройки —">
+                    <option value="yandex">Яндекс</option>
+                    <option value="max">Max</option>
+                    <option value="express">eXpress</option>
+                    <option value="compass">Compass</option>
+                    <option value="r7command">Р7-Команда</option>
+                    <option value="squadus">Squadus</option>
+                    <option value="trueconf">TrueConf</option>
+                </optgroup>
+                <optgroup label="— Нет публичного API —">
+                    <option value="dialog">Dialog</option>
+                    <option value="sberjazz">SberJazz</option>
+                    <option value="roschat">Росчат</option>
+                    <option value="pachka">Пачка</option>
+                </optgroup>
+            </select>
+        </div>
+        <div class="form-group">
+            <label id="attachUserIdLabel" data-i18n="attach_title">ID пользователя в мессенджере</label>
+            <input type="text" id="attachUserId" placeholder="" onkeydown="if(event.key==='Enter') attachMessenger()">
+        </div>
+        <button onclick="attachMessenger()" data-i18n="attach_btn">Привязать мессенджер</button>
+        <div id="attachError" class="error"></div>
+        <div id="attachSuccess" class="success"></div>
+        <div class="btn-row">
+            <button class="btn-secondary" onclick="continueTo2FA()" data-i18n="continue">Продолжить →</button>
+        </div>
+        <div class="info">
+            <strong data-i18n="info_howto_title">Как получить ID в мессенджере?</strong><br>
+            • <strong>Telegram</strong>: <span data-i18n="info_telegram_hint">введите @username или chat_id</span><br>
+            • <strong>VK Teams</strong>: <span data-i18n="info_vkteams_hint">ID пользователя в системе (после первого сообщения боту)</span><br>
+            • <strong data-i18n="email">Email</strong>: <span data-i18n="info_email_hint">введите ваш email адрес</span><br>
+            • <strong>Яндекс, Max, eXpress, Compass, Р7-Команда, Squadus, TrueConf</strong>: <span data-i18n="info_corp_hint">ID в корпоративной системе (требуется доступ)</span><br>
+            • <strong>Dialog, SberJazz, Росчат, Пачка</strong>: <span data-i18n="info_noapi_hint">нет публичного Bot API — только MOCK</span>
+        </div>
+
+        <hr class="divider">
+        <h2 data-i18n="totp_setup_title">Google Authenticator</h2>
+        <div id="totpStatus"></div>
+        <div id="totpSetupArea" class="hidden totp-setup">
+            <p class="totp-hint" data-i18n="totp_qr_hint">Отсканируйте QR-код в приложении Google Authenticator</p>
+            <div class="qr-container" id="totpQrContainer"></div>
+            <div class="totp-secret" id="totpSecret"></div>
+            <div class="form-group">
+                <label data-i18n="totp_code_label">Код из приложения</label>
+                <input type="text" id="totpCode" placeholder="000000" maxlength="6" inputmode="numeric" onkeydown="if(event.key==='Enter') verifyTOTPSetup()">
+            </div>
+            <button class="btn-success" onclick="verifyTOTPSetup()" id="totpVerifyBtn" data-i18n="totp_verify_btn">Подтвердить и активировать</button>
+            <div id="totpError" class="error"></div>
+            <div id="totpSuccess" class="success"></div>
+        </div>
+    </div>
+
+    <div class="card" id="messengerCard" style="display: none;">
+        <div class="status-bar">
+            <span class="user" id="currentUser2"></span>
+            <span><a href="#" onclick="showSystemStatus()" class="status-link" data-i18n="status">Статус</a></span>
+        </div>
+        <h2 data-i18n="select_method">Выбор метода 2FA</h2>
+        <p class="card-subtitle" data-i18n="select_method_desc">Выберите способ получения одноразового кода</p>
+        <div class="form-group">
+            <label data-i18n="method_label">Метод</label>
+            <select id="messengerSelect" onchange="on2FAMethodChange()">
+                <optgroup label="— Доступны —">
+                    <option value="telegram">Telegram</option>
+                    <option value="vkteams">VK Teams</option>
+                    <option value="email" data-i18n="email">Email</option>
+                </optgroup>
+                <optgroup label="— Требуют настройки —">
+                    <option value="yandex">Яндекс</option>
+                    <option value="max">Max</option>
+                    <option value="express">eXpress</option>
+                    <option value="compass">Compass</option>
+                    <option value="r7command">Р7-Команда</option>
+                    <option value="squadus">Squadus</option>
+                    <option value="trueconf">TrueConf</option>
+                </optgroup>
+                <optgroup label="— Нет публичного API —">
+                    <option value="dialog">Dialog</option>
+                    <option value="sberjazz">SberJazz</option>
+                    <option value="roschat">Росчат</option>
+                    <option value="pachka">Пачка</option>
+                </optgroup>
+                <option value="totp" style="border-top:2px solid #667eea;">Google Authenticator (TOTP)</option>
+            </select>
+        </div>
+        <button onclick="sendOTP()" id="sendOtpBtn" data-i18n="send_code">Отправить код подтверждения</button>
+        <div id="otpError" class="error"></div>
+        <div id="otpSuccess" class="success"></div>
+        <button class="btn-secondary btn-back" onclick="backToAttach()" data-i18n="back">← Назад к настройкам</button>
+    </div>
+
+    <div class="card" id="totpCard" style="display: none;">
+        <div class="status-bar">
+            <span class="user" id="currentUser4"></span>
+            <span style="color:#888;">Google Authenticator</span>
+        </div>
+        <h2 data-i18n="totp_login_title">Введите код из приложения</h2>
+        <p class="card-subtitle" data-i18n="totp_login_desc">Откройте Google Authenticator и введите 6-значный код</p>
+        <div class="form-group">
+            <input type="text" id="totpLoginCode" placeholder="000000" maxlength="6" inputmode="numeric" class="otp-code-input" onkeydown="if(event.key==='Enter') verifyTOTPLogin()">
+        </div>
+        <button onclick="verifyTOTPLogin()" id="totpLoginBtn" data-i18n="verify">Подтвердить</button>
+        <div id="totpLoginError" class="error"></div>
+        <div id="totpLoginSuccess" class="success"></div>
+        <button class="btn-secondary btn-back" onclick="backToMessengerFromTOTP()" data-i18n="back_method">← Другой метод</button>
+    </div>
+
+    <div class="card" id="otpCard" style="display: none;">
+        <div class="status-bar">
+            <span class="user" id="currentUser3"></span>
+            <span id="otpMessengerName" class="otp-messenger-name"></span>
+        </div>
+        <h2 data-i18n="otp_title">Введите код</h2>
+        <p class="card-subtitle" data-i18n="otp_desc">Код отправлен в выбранный мессенджер</p>
+        <div class="form-group">
+            <label data-i18n="otp_label">6-значный код подтверждения</label>
+            <input type="text" id="otpCode" placeholder="000000" maxlength="6" inputmode="numeric" autocomplete="one-time-code" class="otp-code-input" onkeydown="if(event.key==='Enter') verifyOTP()">
+        </div>
+        <button onclick="verifyOTP()" id="verifyBtn" data-i18n="otp_verify_btn">Подтвердить</button>
+        <div id="verifyError" class="error"></div>
+        <div id="verifySuccess" class="success"></div>
+        <div class="resend-area">
+            <button class="resend-btn" onclick="resendOTP()" id="resendBtn" data-i18n="resend">Отправить код повторно</button>
+        </div>
+        <button class="btn-secondary btn-back" onclick="backToMessenger()" data-i18n="back_method">← Другой мессенджер</button>
+    </div>
+
+    <div class="card" id="successCard" style="display: none;">
+        <div class="success-icon">✓</div>
+        <h2 class="success-title" data-i18n="success_title">Доступ разрешён</h2>
+        <p class="success-text" data-i18n="success_desc">Двухфакторная аутентификация пройдена успешно</p>
+        <div class="info info-centered">
+            <strong data-i18n="session_active">Сессия активна</strong><br>
+            <span data-i18n="session_hint">Вы можете закрыть это окно</span>
+        </div>
+        <button onclick="logout()" class="btn-secondary" data-i18n="logout">Выйти из системы</button>
+    </div>
+
+    <div class="card" id="statusCard" style="display: none;">
+        <h2 data-i18n="system_status">Статус системы</h2>
+        <div class="system-status" id="systemStatusGrid"></div>
+        <button class="btn-secondary" onclick="hideSystemStatus()" data-i18n="close" style="margin-top:12px;">Закрыть</button>
+    </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

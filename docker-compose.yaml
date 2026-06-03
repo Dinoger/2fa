@@ -1,0 +1,377 @@
+# Docker Compose для системы двухфакторной аутентификации (2FA)
+# Поднимает: PostgreSQL, OTP-сервис, диспетчер, 14 модулей мессенджеров, веб-интерфейс.
+# Все сервисы общаются через внутреннюю сеть twofa_net.
+
+services:
+  # ===================== БАЗА ДАННЫХ =====================
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-twofa}
+      POSTGRES_USER: ${POSTGRES_USER:-twofa_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-twofa_pass}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-twofa_user} -d ${POSTGRES_DB:-twofa}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+    networks:
+      - twofa_net
+
+  # ===================== OTP-СЕРВИС =====================
+  otp-service:
+    build:
+      context: .
+      dockerfile: otp-service/Dockerfile
+    ports:
+      - "8002:8002"
+    environment:
+      DATABASE_URL: "postgresql+asyncpg://${POSTGRES_USER:-twofa_user}:${POSTGRES_PASSWORD:-twofa_pass}@postgres:5432/${POSTGRES_DB:-twofa}"
+      DISPATCHER_URL: "http://messenger-dispatcher:8003/send"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      messenger-dispatcher:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  # ===================== ДИСПЕТЧЕР МЕССЕНДЖЕРОВ =====================
+  messenger-dispatcher:
+    build:
+      context: .
+      dockerfile: messenger/dispatcher/Dockerfile
+    ports:
+      - "8003:8003"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8003/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  # ===================== МОДУЛИ МЕССЕНДЖЕРОВ =====================
+  # Каждый модуль отвечает за отправку сообщений через конкретный сервис.
+  # Если токен не задан — модуль работает в MOCK-режиме (логгирует, но не отправляет).
+
+  # Telegram: использует Bot API (api.telegram.org)
+  messenger-telegram:
+    build:
+      context: .
+      dockerfile: messenger/telegram/Dockerfile
+    ports:
+      - "8010:8010"
+    environment:
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  # VK Teams (MyTeam): использует Bot API mail.ru
+  messenger-vkteams:
+    build:
+      context: .
+      dockerfile: messenger/vkteams/Dockerfile
+    ports:
+      - "8011:8011"
+    environment:
+      VKTEAMS_BOT_TOKEN: "${VKTEAMS_BOT_TOKEN:-}"
+      VKTEAMS_API_URL: "${VKTEAMS_API_URL:-}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8011/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  # eXpress: использует REST API платформы eXpress
+  messenger-express:
+    build:
+      context: .
+      dockerfile: messenger/express/Dockerfile
+    ports:
+      - "8012:8012"
+    environment:
+      EXPRESS_API_URL: "${EXPRESS_API_URL:-}"
+      EXPRESS_BOT_TOKEN: "${EXPRESS_BOT_TOKEN:-}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8012/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  # Compass: использует REST API платформы Compass
+  messenger-compass:
+    build:
+      context: .
+      dockerfile: messenger/compass/Dockerfile
+    ports:
+      - "8013:8013"
+    environment:
+      COMPASS_API_URL: "${COMPASS_API_URL:-}"
+      COMPASS_BOT_TOKEN: "${COMPASS_BOT_TOKEN:-}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8013/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  # Email: отправляет коды через SMTP
+  messenger-email:
+    build:
+      context: .
+      dockerfile: messenger/email/Dockerfile
+    ports:
+      - "8014:8014"
+    environment:
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_USERNAME: "${SMTP_USERNAME:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      SMTP_FROM: "${SMTP_FROM:-noreply@2fa.local}"
+      SMTP_FROM_NAME: "${SMTP_FROM_NAME:-}"
+      SMTP_SUBJECT: "${SMTP_SUBJECT:-Код подтверждения 2FA}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8014/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  # ===================== ДОПОЛНИТЕЛЬНЫЕ МЕССЕНДЖЕРЫ =====================
+  # Модули реализованы по единому шаблону. Если не заданы API_URL/BOT_TOKEN —
+  # работают в MOCK-режиме (код в логах контейнера).
+
+  messenger-max:
+    build:
+      context: .
+      dockerfile: messenger/max/Dockerfile
+    ports:
+      - "8020:8020"
+    environment:
+      MAX_API_URL: "${MAX_API_URL:-}"
+      MAX_BOT_TOKEN: "${MAX_BOT_TOKEN:-}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8020/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  messenger-dialog:
+    build:
+      context: .
+      dockerfile: messenger/dialog/Dockerfile
+    ports:
+      - "8021:8021"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8021/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  messenger-sberjazz:
+    build:
+      context: .
+      dockerfile: messenger/sberjazz/Dockerfile
+    ports:
+      - "8022:8022"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8022/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  messenger-r7command:
+    build:
+      context: .
+      dockerfile: messenger/r7command/Dockerfile
+    ports:
+      - "8023:8023"
+    environment:
+      R7_API_URL: "${R7_API_URL:-}"
+      R7_BOT_TOKEN: "${R7_BOT_TOKEN:-}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8023/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  messenger-squadus:
+    build:
+      context: .
+      dockerfile: messenger/squadus/Dockerfile
+    ports:
+      - "8024:8024"
+    environment:
+      SQUADUS_API_URL: "${SQUADUS_API_URL:-}"
+      SQUADUS_BOT_TOKEN: "${SQUADUS_BOT_TOKEN:-}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8024/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  messenger-trueconf:
+    build:
+      context: .
+      dockerfile: messenger/trueconf/Dockerfile
+    ports:
+      - "8025:8025"
+    environment:
+      TRUECONF_API_URL: "${TRUECONF_API_URL:-}"
+      TRUECONF_BOT_TOKEN: "${TRUECONF_BOT_TOKEN:-}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8025/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  messenger-roschat:
+    build:
+      context: .
+      dockerfile: messenger/roschat/Dockerfile
+    ports:
+      - "8026:8026"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8026/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  messenger-yandex:
+    build:
+      context: .
+      dockerfile: messenger/yandex/Dockerfile
+    ports:
+      - "8027:8027"
+    environment:
+      YANDEX_API_URL: "${YANDEX_API_URL:-}"
+      YANDEX_BOT_TOKEN: "${YANDEX_BOT_TOKEN:-}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8027/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  messenger-pachka:
+    build:
+      context: .
+      dockerfile: messenger/pachka/Dockerfile
+    ports:
+      - "8028:8028"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8028/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+  # ===================== ВЕБ-ИНТЕРФЕЙС =====================
+  web-app:
+    build:
+      context: .
+      dockerfile: web-app/Dockerfile
+    ports:
+      - "8080:8000"
+    environment:
+      OTP_SERVICE_URL: "http://otp-service:8002"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-twofa_user}:${POSTGRES_PASSWORD:-twofa_pass}@postgres:5432/${POSTGRES_DB:-twofa}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      otp-service:
+        condition: service_started
+      messenger-dispatcher:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twofa_net
+    restart: unless-stopped
+
+# Изолированная сеть для общения между контейнерами
+networks:
+  twofa_net:
+    driver: bridge
+
+# Persistent volume для данных PostgreSQL
+volumes:
+  postgres_data:
